@@ -33,3 +33,30 @@ test('negotiated small stdout seals once and a lost receipt reuses its key',asyn
  assert.equal(f.uploads.size,1);assert.equal(result.artifact.sha256,crypto.createHash('sha256').update(Buffer.alloc(127,0xa3)).digest('hex'));
  assert.equal(f.uploads.get(result.artifact.artifact_id).segments,undefined);
 }));
+
+test('deferred command returns transport evidence once and preserves outputs across restart',async()=>temp(async(f,dir)=>{
+ const {CommandRoutes}=await import('../node/command-routes.mjs');
+ for (const sealed of [true,false]) {
+  for (const [exit,bytes] of [[75,0],[0,0],[75,31],[1,0],[0,31]]) {
+   const v=setup(f,fs.mkdtempSync(path.join(dir,'case-')),{proxy_env:true,proxy_failure_exit_codes:[75]});
+   v.config.proxy={mode:'required',servers:['http://127.0.0.1:1080']};
+   v.config.commandRoutes=new CommandRoutes({data:{},save(){}});
+   const j=job();j.id=crypto.randomUUID();j.attempt_id=crypto.randomUUID();j.sealed_artifact_put=sealed;j.input.payload={exit,bytes};
+   const previous=f.uploads.size;
+   const receipt=await new Worker(v.config,{store:v.store,client:v.client}).execute(j);
+   assert.equal(receipt.status,exit?'failed':'succeeded');
+   assert.equal(receipt.result.exit_code,exit);
+   assert.equal(receipt.result.stderr.retained_bytes,8);
+   assert.equal(f.uploads.size-previous,Number(exit!==75||bytes!==0));
+   if(exit===75 && bytes===0){
+    assert.deepEqual(receipt.artifact_ids,[]);
+    assert.equal(receipt.error.code,'command_proxy_transport');
+    const restarted=new Commands(v.config,v.client,new Store(v.store.directory));
+    await assert.rejects(restarted.execute(j),/command_proxy_transport/);
+    assert.equal(f.uploads.size,previous);
+    assert.equal(v.store.data.command_runs[j.attempt_id].generation,0);
+    assert.deepEqual(restarted.capabilities(),[]);
+   } else assert.equal(receipt.result.artifact.length,bytes);
+  }
+ }
+}));

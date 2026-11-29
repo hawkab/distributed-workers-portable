@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {CommandRoutes} from '../node/command-routes.mjs';
+
+test('host shares transport cooldown, fences old completions and admits one recovery probe', () => {
+  let time = 0;
+  const store = {data: {}, save() {}};
+  let routes = new CommandRoutes(store, () => time);
+  const early = routes.acquire('route');
+  const late = routes.acquire('route');
+  routes.complete(early, 'transport');
+  routes.complete(late, 'reachable');
+  assert.equal(routes.acquire('route'), null);
+  routes = new CommandRoutes(store, () => time);
+  time = 1000;
+  const probe = routes.acquire('route');
+  assert.ok(probe.probe);
+  assert.equal(routes.acquire('route'), null);
+  routes.complete(probe, 'unknown');
+  const next = routes.acquire('route');
+  routes.complete(probe, 'unknown');
+  assert.equal(routes.acquire('route'), null);
+  routes.complete(next, 'transport');
+  time += 1999;
+  assert.equal(routes.acquire('route'), null);
+  time++;
+  routes.complete(routes.acquire('route'), 'reachable');
+  assert.ok(routes.acquire('route'));
+  assert.ok(routes.acquire('route'));
+});

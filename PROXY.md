@@ -95,3 +95,10 @@ Provision only compatible schemes in their private pool; an unsupported native
 transport is not a signal to bypass the proxy.
 
 Set `proxy.selection` to `sticky` to keep a healthy route across jobs and restarts. Worker-specific rendezvous hashing spreads participants across the pool; an actual failed route falls back to another eligible endpoint. The default `rotate` retains cyclic selection.
+
+Node pools with required egress can set `defer_proxy_transport: true` when
+their producer accepts deferred work. Slots share the cooldown for each
+route and allow one recovery probe. A configured transport exit returns
+its exit code and bounded stderr to the producer. Empty transport failures
+have no stdout artifact. The producer owns delayed retry after acknowledging
+the diagnostic. A claim racing with a cooldown returns `command_proxy_cooling`.
