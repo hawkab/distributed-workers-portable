@@ -27,6 +27,10 @@ try {
     $file = $stateDirectory . '/state.json';
     if (is_file($file)) {
         $saved = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+        if (is_array($saved)) {
+            if (!function_exists('fleet_prune_state_stages')) { require_once __DIR__.'/state-stages.php'; }
+            fleet_prune_state_stages($stateDirectory, $saved);
+        }
         $update = $saved['update'] ?? [];
         if (isset($update['current_code'])) {
             if (!is_int($update['current_code']) || $update['current_code'] < 1) { throw new RuntimeException('installed_version_pointer_invalid'); }
