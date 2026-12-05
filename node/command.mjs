@@ -59,7 +59,10 @@ export class Commands {
   const guarded=this.guarded(program);
   let selected;
   try {
-   selected=program.proxy_env===true?this.proxyPool.select(guarded?id=>this.routes.available(id):undefined):null;
+   selected=program.proxy_env===true?this.proxyPool.select(
+    guarded?id=>this.routes.available(id):undefined,
+    guarded?id=>this.routes.recovering(id):undefined
+   ):null;
   } catch(error) {
    if(guarded && error.code==='PROXY_PENDING' && error.message==='proxy_unavailable')throw failure('command_proxy_cooling');
    throw error;

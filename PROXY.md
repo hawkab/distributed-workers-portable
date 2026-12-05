@@ -98,7 +98,9 @@ Set `proxy.selection` to `sticky` to keep a healthy route across jobs and restar
 
 Node pools with required egress can set `defer_proxy_transport: true` when
 their producer accepts deferred work. Slots share the cooldown for each
-route and allow one recovery probe. A configured transport exit returns
+route and allow one recovery probe. A ready route takes precedence over a recovery
+probe. When all ready routes are recovering, the next eligible one still gets
+its probe. A configured transport exit returns
 its exit code and bounded stderr to the producer. Empty transport failures
 have no stdout artifact. The producer owns delayed retry after acknowledging
 the diagnostic. A claim racing with a cooldown returns `command_proxy_cooling`.

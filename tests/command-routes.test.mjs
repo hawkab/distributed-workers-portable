@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CommandRoutes} from '../node/command-routes.mjs';
+import {ProxyPool} from '../node/proxy.mjs';
 
 test('host shares transport cooldown, fences old completions and admits one recovery probe', () => {
   let time = 0;
@@ -27,4 +28,28 @@ test('host shares transport cooldown, fences old completions and admits one reco
   routes.complete(routes.acquire('route'), 'reachable');
   assert.ok(routes.acquire('route'));
   assert.ok(routes.acquire('route'));
+});
+
+test('a due recovery probe yields to a ready route and resumes when needed', () => {
+  let time = 0;
+  const store = {data: {}, save() {}};
+  const routes = new CommandRoutes(store, () => time);
+  const pool = new ProxyPool({worker_id:'fixture', proxy:{mode:'required', selection:'sticky', servers:[
+    'http://127.0.0.1:8001', 'http://127.0.0.1:8002'
+  ]}}, store);
+  const select = () => pool.select(id => routes.available(id), id => routes.recovering(id));
+  const unstable = select();
+  routes.complete(routes.acquire(unstable.id), 'transport');
+  const stable = select();
+  assert.notEqual(stable.id, unstable.id);
+  time += 1000;
+  assert.equal(routes.available(unstable.id), true);
+  assert.equal(select().id, stable.id);
+  routes.complete(routes.acquire(stable.id), 'transport');
+  assert.equal(select().id, unstable.id);
+  const probe = routes.acquire(unstable.id);
+  assert.equal(probe.probe, true);
+  assert.throws(select, /proxy_unavailable/);
+  routes.complete(probe, 'reachable');
+  assert.equal(select().id, unstable.id);
 });

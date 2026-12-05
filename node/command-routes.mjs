@@ -13,11 +13,15 @@ export class CommandRoutes {
     return !this.probes.has(id) && (this.open[id]?.retry_after_ms ?? 0) <= this.now();
   }
 
+  recovering(id) {
+    return Boolean(this.open[id]);
+  }
+
   acquire(id) {
     if (!this.available(id)) return null;
     let generation = this.generations.get(id);
     if (!generation) this.generations.set(id, generation = {});
-    const probe = Boolean(this.open[id]);
+    const probe = this.recovering(id);
     if (probe) this.probes.add(id);
     return {id, generation, probe};
   }
