@@ -27,13 +27,26 @@ export class Commands {
  guarded(program) {
   return this.routes && this.proxyPool.mode==='required' && program.proxy_env===true && program.proxy_failure_exit_codes?.length>0;
  }
- capabilities(){
+ routeReady(forClaim) {
+  this.proxyPool.reload();
+  const candidates=this.proxyPool.entries.filter(route=>this.proxyPool.eligible(route,id=>this.routes.available(id)));
+  if(!candidates.length || !forClaim)return candidates.length>0;
+  this.claimPermit=this.routes.beginClaim(candidates.every(route=>this.routes.recovering(route.id)));
+  return Boolean(this.claimPermit);
+ }
+ endClaim(outcome) {
+  if(!this.claimPermit)return;
+  this.routes.endClaim(this.claimPermit,outcome);
+  this.claimPermit=null;
+ }
+ capabilities({forClaim=false}={}){
+  let ready;
   this.usable.clear();
   if(!emptyNetwork(this.network))return [];
   for(const [id,entry] of Object.entries(this.programs)){
    try{const program=validate(entry),stat=fs.statSync(program.executable,{bigint:true});if(!id||!stat.isFile()||this.proxyPool.mode==='required'&&program.proxy_env!==true)continue;fs.accessSync(program.executable,fs.constants.X_OK);const cacheKey=program.executable+'\0'+program.sha256,cached=this.verified.get(cacheKey);if(cached?.fingerprint!==fingerprint(stat)){const inspected=this.inspect(program.executable);if(inspected.sha256!==program.sha256)continue;this.verified.set(cacheKey,inspected);}if(this.guarded(program)){
-     this.proxyPool.reload();
-     if(!this.proxyPool.entries.some(p=>this.routes.available(p.id)))continue;
+     ready??=this.routeReady(forClaim);
+     if(!ready)continue;
     }this.usable.set(id,program);}catch{/* Unusable private entries do not advertise execution. */}
   }
   return this.usable.size?['command.run.v1',...new Set([...this.usable.values()].map(program=>program.capability))]:[];
@@ -98,7 +111,9 @@ export class Commands {
    for(const result of results)if(result.status==='rejected')throw result.reason;
    if(guarded) {
     const transport=!state.signal && !state.error_code && program.proxy_failure_exit_codes.includes(state.exit_code);
-    this.routes.complete(ticket,transport?'transport':state.exit_code===0?'reachable':'unknown');
+    const routeOutcome=transport?'transport':state.exit_code===0?'reachable':'unknown';
+    this.routes.complete(ticket,routeOutcome);
+    this.endClaim(routeOutcome);
    }else if(selected&&(program.proxy_failure_exit_codes??[]).includes(state.exit_code)){this.proxyPool.failed(selected);state.proxy_failure_recorded=true;this.store.save();}else if(selected&&state.exit_code===0)this.proxyPool.success(selected);
    return await this.finish(job,state,program,signal);
   }finally{signal?.removeEventListener('abort',abort);process.removeListener('exit',onExit);if(!outcome)kill();}

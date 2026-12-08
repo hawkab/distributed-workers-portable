@@ -60,3 +60,38 @@ test('deferred command returns transport evidence once and preserves outputs acr
   }
  }
 }));
+
+test('concurrent slots advertise guarded work only with a permit and a usable route',async()=>temp(async(f,dir)=>{
+ const {CommandRoutes}=await import('../node/command-routes.mjs');
+ const routes=new CommandRoutes({data:{},save(){}});
+ const makeSlot=()=>{
+  const v=setup(f,fs.mkdtempSync(path.join(dir,'slot-')),{proxy_env:true,proxy_failure_exit_codes:[75]});
+  v.config.commandRoutes=routes;
+  v.config.proxy={mode:'required',servers:['http://127.0.0.1:1080']};
+  return new Worker(v.config,{store:v.store,client:v.client});
+ };
+ const first=makeSlot(),second=makeSlot();
+ let notify,release;
+ const sent=new Promise(r=>notify=r),hold=new Promise(r=>release=r);
+ const caps=[];
+ for(const worker of [first,second]){
+  const request=worker.client.request.bind(worker.client);
+  worker.client.request=async(method,url,options)=>{
+   if(url==='/v1/jobs/claim'){
+    caps.push(options.json.capabilities);
+    if(worker===first){notify();await hold;throw Error('interrupted claim');}
+    return null;
+   }
+   return request(method,url,options);
+  };
+ }
+ const interrupted=assert.rejects(first.tick(),/interrupted claim/);
+ try {await sent;await second.tick();}finally{release();await interrupted;}
+ await second.tick();
+ const route=second.commands.proxyPool.entries[0];
+ second.store.data.proxy_health={[route.id]:{retry_after_ms:Date.now()+60000}};
+ await second.tick();
+ assert.deepEqual(caps.map(c=>c.includes('program.fixture.v1')),[true,false,true,false]);
+ assert.ok(caps.every(c=>c.includes('sha256')));
+ assert.equal(routes.claims.size,0);
+}));

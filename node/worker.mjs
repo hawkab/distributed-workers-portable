@@ -17,8 +17,8 @@ export class Worker {
   this.baseCapabilities=[...this.capabilities];
  }
  stopAdmission(){this.accepting=false;this.claimController?.abort();}
- async heartbeat({flushOutbox=false,signal}={}) {
-  this.capabilities=[...new Set([...this.baseCapabilities,...this.commands.capabilities(),...this.transfer.proxyPool.capabilities()])];
+ async heartbeat({flushOutbox=false,forClaim=false,signal}={}) {
+  this.capabilities=[...new Set([...this.baseCapabilities,...this.commands.capabilities({forClaim}),...this.transfer.proxyPool.capabilities()])];
   const profile=()=>this.client.setProfile(this.config.profileProvider?.(this.capabilities,this.store.directory)??collectProfile(this.capabilities,this.store.directory));
   if(!this.client.connected){profile();await this.client.connect(this.store,{signal});}
   if(flushOutbox)await this.client.flush(this.store);
@@ -27,13 +27,17 @@ export class Worker {
  async tick() {
   if(!this.accepting&&!this.store.data.active&&!Object.keys(this.store.data.outbox??{}).length)return false;
   await this.transfer.proxyPool.refresh();
-  await this.heartbeat({flushOutbox:true});
-  if(!this.accepting&&!this.store.data.active)return false;
-  const claimController=new AbortController();this.claimController=claimController;let claimed;
-  try { claimed=await this.client.request('POST','/v1/jobs/claim',{json:{worker_id:this.client.workerId,capabilities:this.capabilities,slot_id:this.config.slot_id??0},headers:this.config.claim_wait_seconds?{Prefer:'wait='+this.config.claim_wait_seconds}:{},signal:claimController.signal}); }
-  finally { if(this.claimController===claimController)this.claimController=undefined; }
-  if(!claimed){if(this.store.data.active){delete this.store.data.active;this.store.save();}return false;}
-  await this.execute(claimed.job);await this.client.flush(this.store);return true;
+  try {
+   await this.heartbeat({flushOutbox:true,forClaim:true});
+   if(!this.accepting&&!this.store.data.active)return false;
+   const claimController=new AbortController();this.claimController=claimController;let claimed;
+   try { claimed=await this.client.request('POST','/v1/jobs/claim',{json:{worker_id:this.client.workerId,capabilities:this.capabilities,slot_id:this.config.slot_id??0},headers:this.config.claim_wait_seconds?{Prefer:'wait='+this.config.claim_wait_seconds}:{},signal:claimController.signal}); }
+   finally { if(this.claimController===claimController)this.claimController=undefined; }
+   if(!claimed){if(this.store.data.active){delete this.store.data.active;this.store.save();}return false;}
+   const job=claimed.job;
+   if(job.operation!=='command.run'||!this.commands.guarded(this.config.commands?.[job.input?.program]??{}))this.commands.endClaim();
+   await this.execute(job);await this.client.flush(this.store);return true;
+  } finally { this.commands.endClaim(); }
  }
  async execute(job) {
   this.executing=true;

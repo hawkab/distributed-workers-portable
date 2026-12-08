@@ -42,6 +42,10 @@ export class ProxyPool{
   this.store.data.proxy_cursors=next;this.store.data.proxy_cursor_scopes=links;
   try{this.store.save();}catch{if(cursors===undefined)delete this.store.data.proxy_cursors;else this.store.data.proxy_cursors=cursors;if(scopes===undefined)delete this.store.data.proxy_cursor_scopes;else this.store.data.proxy_cursor_scopes=scopes;const e=new ProxyPending();e.message='proxy_cursor_persist_failed';throw e;}
  }
+ eligible(route, available) {
+  const health=this.store?.data.proxy_health?.[route.id]??this.seedHealth[route.id];
+  return (health?.retry_after_ms??0)<=Date.now() && (!available || available(route.id));
+ }
  select(available, recovering) {
   if(this.mode==='off')return null;
   this.reload();
@@ -51,8 +55,7 @@ export class ProxyPool{
   let probe, selected;
   for(const index of indices) {
    const route=this.entries[index];
-   const health=this.store?.data.proxy_health?.[route.id]??this.seedHealth[route.id];
-   if((health?.retry_after_ms??0)>Date.now() || (available && !available(route.id)))continue;
+   if(!this.eligible(route,available))continue;
    if(recovering?.(route.id)) {
     probe??=index;
     continue;

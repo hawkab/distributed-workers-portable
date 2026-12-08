@@ -53,3 +53,28 @@ test('a due recovery probe yields to a ready route and resumes when needed', () 
   routes.complete(probe, 'reachable');
   assert.equal(select().id, unstable.id);
 });
+
+test('claims share one recovery permit; stale completions cannot reopen admission', () => {
+  const routes = new CommandRoutes({data:{}, save(){}});
+  const first = routes.beginClaim(true);
+  for (let slot = 1; slot < 20; slot++) assert.equal(routes.beginClaim(true), null);
+  routes.endClaim(first, 'reachable');
+  const a = routes.beginClaim(false);
+  const b = routes.beginClaim(false);
+  assert.ok(a && b);
+  assert.equal(routes.beginClaim(false), null);
+  routes.endClaim(a, 'transport');
+  assert.equal(routes.beginClaim(false), null);
+  routes.endClaim(b, 'reachable');
+  const regular = routes.beginClaim(false);
+  assert.ok(regular);
+  assert.equal(routes.beginClaim(false), null);
+  routes.endClaim(regular); // empty / cancelled claim
+  const probe = routes.beginClaim(true);
+  assert.ok(probe);
+  assert.equal(routes.beginClaim(true), null);
+  routes.endClaim(regular, 'reachable'); // repeated cleanup is harmless
+  assert.equal(routes.beginClaim(false), null);
+  routes.endClaim(probe, 'unknown');
+  assert.ok(routes.beginClaim(false));
+});

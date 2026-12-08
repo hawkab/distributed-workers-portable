@@ -104,3 +104,8 @@ its probe. A configured transport exit returns
 its exit code and bounded stderr to the producer. Empty transport failures
 have no stdout artifact. The producer owns delayed retry after acknowledging
 the diagnostic. A claim racing with a cooldown returns `command_proxy_cooling`.
+
+Opted-in native commands reserve host capacity before claiming a job. While
+recovering, one slot may claim a probe. Under contention, confirmed successful
+commands gradually admit more slots. A transport failure reduces admission to
+one. Other operations remain eligible, and cancellation releases the reservation.

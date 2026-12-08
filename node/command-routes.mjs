@@ -7,6 +7,35 @@ export class CommandRoutes {
     this.open = store.data.open_routes ??= {};
     this.generations = new Map();
     this.probes = new Set();
+    this.claims = new Set();
+    this.claimWindow = 1;
+    this.claimEpoch = {};
+    this.contended = false;
+  }
+
+  // Admission starts before the gateway lease. All slots share the same
+  // window. A recovering route admits a single real job as its probe.
+  beginClaim(onlyRecovering) {
+    const limit = onlyRecovering ? 1 : this.claimWindow;
+    if (this.claims.size >= limit) {
+      this.contended = true;
+      return null;
+    }
+    const permit = {epoch: this.claimEpoch};
+    this.claims.add(permit);
+    return permit;
+  }
+
+  endClaim(permit, outcome) {
+    if (!this.claims.delete(permit) || permit.epoch !== this.claimEpoch) return;
+    if (outcome === 'transport') {
+      this.claimWindow = 1;
+      this.claimEpoch = {};
+      this.contended = false;
+    } else if (outcome === 'reachable' && this.contended) {
+      this.claimWindow++;
+      this.contended = false;
+    }
   }
 
   available(id) {
